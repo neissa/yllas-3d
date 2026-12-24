@@ -21,7 +21,8 @@
   #legend p { margin: 3px 0; font-size: 13px; }
   #legend svg { vertical-align: middle; stroke-width: 4; }
   .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #9aa; vertical-align: middle; }
-  .row { display: flex; gap: 8px; }
+  /* right-hand column, under MapLibre's own zoom, compass and position buttons */
+  #side { position: absolute; z-index: 2; right: 8px; top: calc(160px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 8px; }
   #info h2 { margin: 0 0 2px; font-size: 17px; }
   #info p { margin: 0; }
   .open { color: #12733a; font-weight: 600; }
@@ -30,15 +31,15 @@
   #info a { color: #0b57c2; display: inline-block; padding-top: 6px; }
   #cams a { display: block; padding: 9px 0; color: #0b57c2; }
   button[aria-pressed="true"] { background: #0f2a43; color: #fff; }
-  .row { flex-wrap: wrap; }
-  button.card { border: 0; padding: 11px 16px; font: inherit; font-weight: 600; min-height: 44px; }
+  button[aria-expanded="true"] { background: #0f2a43; color: #fff; }
+  button.card { border: 0; padding: 0; font: inherit; font-size: 20px; width: 44px; height: 44px; }
   .cam { width: 30px; height: 30px; border-radius: 50%; background: #0f2a43; color: #fff; display: grid; place-items: center; font-size: 16px; border: 2px solid #fff; text-decoration: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div id="top" class="card">
+<div id="top" class="card" hidden>
   <p id="weather">Météo…</p>
   <p id="live">État des pistes…</p>
 </div>
@@ -52,14 +53,15 @@
     <p><i class="dot" style="background:#12a150"></i> remontée ouverte (avec son numéro) <i class="dot" style="background:#d62c2c"></i> fermée <i class="dot" style="background:#8a96a3"></i> inconnu</p>
     <p>Au pied des pistes (en zoomant) : <b>R</b> restaurant · <b>L</b> location · <b>F</b> forfaits · <b>P</b> parking · <b>H</b> hôtel · <b>WC</b> · <b>B</b> bus · <b>M</b> supérette. Bâtiments en brun, routes en gris.</p>
     <p><i class="dot" style="background:#5f9468;border-radius:2px"></i> forêt <i class="dot" style="background:#9dbf9f;border-radius:2px"></i> broussailles · en blanc : pistes et sommet dégagés</p>
-    <p>Bouton 📶 : antennes télécom (<b>A</b>) et portée supposée (1,5 km pour un mât, 4 km pour une tour, relief ignoré). Bouton ⟳ : recharger les données et l'application.</p>
+    <p>Boutons à droite : ℹ️ météo et état des pistes · 📷 webcams · 📶 antennes télécom (<b>A</b>) et portée supposée (1,5 km pour un mât, 4 km pour une tour, relief ignoré) · ⟳ recharger les données et l'application.</p>
   </div>
-  <div class="row">
-    <button id="camsBtn" class="card" aria-expanded="false" aria-controls="cams">📷 Webcams</button>
-    <button id="legendBtn" class="card" aria-expanded="false" aria-controls="legend">Légende</button>
-    <button id="mastBtn" class="card" aria-pressed="false" title="Afficher les antennes télécom">📶</button>
-    <button id="reloadBtn" class="card" aria-label="Rafraîchir les données et l'application" title="Rafraîchir">⟳</button>
-  </div>
+</div>
+<div id="side">
+  <button id="infoBtn" class="card" aria-expanded="false" aria-controls="top" aria-label="Météo et état des pistes" title="Météo et état des pistes">ℹ️</button>
+  <button id="camsBtn" class="card" aria-expanded="false" aria-controls="cams" aria-label="Webcams" title="Webcams">📷</button>
+  <button id="mastBtn" class="card" aria-pressed="false" aria-label="Antennes télécom et portée supposée" title="Antennes télécom">📶</button>
+  <button id="reloadBtn" class="card" aria-label="Rafraîchir les données et l'application" title="Rafraîchir">⟳</button>
+  <button id="legendBtn" class="card" aria-expanded="false" aria-controls="legend" aria-label="Légende" title="Légende">❔</button>
 </div>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="app.js"></script>

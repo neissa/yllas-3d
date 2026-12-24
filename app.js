@@ -324,7 +324,7 @@ getJSON(`${base}data/webcams.json`).then((cams) => {
     }
   }
 });
-for (const [btn, panel] of [['camsBtn', 'cams'], ['legendBtn', 'legend']])
+for (const [btn, panel] of [['infoBtn', 'top'], ['camsBtn', 'cams'], ['legendBtn', 'legend']])
   $(btn).addEventListener('click', () => {
     const open = $(panel).hidden;
     $(panel).hidden = !open;
