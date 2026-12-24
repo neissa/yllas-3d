@@ -31,8 +31,7 @@ const map = new maplibregl.Map({
     version: 8,
     glyphs: `${base}vendor/font/{fontstack}/{range}.pbf`, // local copy, so labels work offline
     sources: {
-      dem: dem(),
-      hill: dem(), // MapLibre wants a separate source for hillshade and terrain
+      dem: dem(), // shared by terrain, tint and shading: each tile is fetched and decoded once
       ski: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     terrain: { source: 'dem', exaggeration: 1.5 },
@@ -40,9 +39,9 @@ const map = new maplibregl.Map({
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#dfe9e3' } },
       // forest green low down, snow white on the fell
-      { id: 'tint', type: 'color-relief', source: 'hill', paint: { 'color-relief-color':
+      { id: 'tint', type: 'color-relief', source: 'dem', paint: { 'color-relief-color':
         ['interpolate', ['linear'], ['elevation'], 180, '#bcd0c2', 330, '#dde8e0', 480, '#f7fafc', 720, '#ffffff'] } },
-      { id: 'hill', type: 'hillshade', source: 'hill',
+      { id: 'hill', type: 'hillshade', source: 'dem',
         paint: { 'hillshade-shadow-color': '#4f6578', 'hillshade-highlight-color': '#fff', 'hillshade-exaggeration': 0.7 } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
         paint: { 'fill-color': COLOR, 'fill-opacity': ['case', isClosed, 0.1, 0.3] } },
@@ -72,9 +71,27 @@ const map = new maplibregl.Map({
   },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
-map.addControl(new maplibregl.GeolocateControl({
+const geo = new maplibregl.GeolocateControl({
   positionOptions: { enableHighAccuracy: true }, trackUserLocation: true,
-}));
+});
+map.addControl(geo);
+// say why no dot appears: the map only covers Ylläs, so a phone elsewhere is "out of bounds"
+const say = (title, text) => {
+  $('info').replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }),
+    Object.assign(document.createElement('p'), { textContent: text }));
+  $('info').hidden = false;
+};
+geo.on('outofmaxbounds', ({ coords }) => {
+  const rad = Math.PI / 180, dLat = (coords.latitude - 67.566) * rad, dLon = (coords.longitude - 24.216) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(coords.latitude * rad) * Math.cos(67.566 * rad) * Math.sin(dLon / 2) ** 2;
+  const km = Math.round(12742 * Math.asin(Math.sqrt(h)));
+  say('GPS actif, mais hors de la carte', `Vous êtes à environ ${km} km d'Ylläs. Votre position s'affichera une fois sur le domaine.`);
+});
+geo.on('error', (e) => say('Position indisponible', {
+  1: "L'accès à la position est refusé. Autorisez-le pour ce site dans les réglages du navigateur ou du téléphone, puis réessayez.",
+  2: 'Le téléphone ne trouve pas sa position (GPS coupé ou pas de signal).',
+  3: "Le GPS met trop de temps à répondre. Réessayez à l'extérieur.",
+}[e.code] ?? 'Erreur de localisation.'));
 map.addControl(new maplibregl.AttributionControl({
   compact: true,
   customAttribution: '© OpenStreetMap · relief Mapzen/AWS · météo Open-Meteo · état : ski.yllas.fi',
@@ -135,10 +152,15 @@ function draw() {
   map.getSource('ski').setData({ type: 'FeatureCollection', features });
 }
 
+const styleReady = new Promise((r) => map.once('styledata', r));
 async function loadStatus() {
   try {
-    if (!base_features.length) base_features = (await getJSON(`${base}data/pistes.geojson`)).features;
-    status = await getJSON(`${base}data/status.json`).catch(() => status); // tracks still show without it
+    // both requests leave at once, without waiting for the terrain
+    const tracks = base_features.length ? null : getJSON(`${base}data/pistes.geojson`);
+    const live = getJSON(`${base}data/status.json`).catch(() => status); // tracks still show without it
+    if (tracks) base_features = (await tracks).features;
+    status = await live;
+    await styleReady;
     draw();
     const lifts = [], pistes = new Map(); // one piste is several tracks: count by name
     for (const f of base_features) {
@@ -168,11 +190,9 @@ async function loadWeather() {
 }
 
 const refresh = () => loadStatus().then(loadWeather); // weather shows the station's snow depth from status
-map.once('load', () => {
-  refresh();
-  setInterval(refresh, 5 * 60 * 1000);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
-});
+refresh();
+setInterval(refresh, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
 
 // --- webcams ---
 getJSON(`${base}data/webcams.json`).then((cams) => {
@@ -197,4 +217,8 @@ for (const [btn, panel] of [['camsBtn', 'cams'], ['legendBtn', 'legend']])
     $(btn).setAttribute('aria-expanded', open);
   });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// the offline copy (6 MB of terrain) downloads only once the map is drawn, so it never slows the first display
+map.once('idle', () => {
+  performance.mark('map-ready');
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+});
