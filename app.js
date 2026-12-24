@@ -34,6 +34,7 @@ const map = new maplibregl.Map({
       dem: dem(), // shared by terrain, tint and shading: each tile is fetched and decoded once
       ski: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       infra: { type: 'geojson', data: `${base}data/infra.geojson` },
+      land: { type: 'geojson', data: `${base}data/land.geojson` },
     },
     terrain: { source: 'dem', exaggeration: 1.5 },
     sky: { 'sky-color': '#9cc4e8', 'horizon-color': '#e6eef5', 'fog-color': '#e6eef5' },
@@ -44,6 +45,9 @@ const map = new maplibregl.Map({
         ['interpolate', ['linear'], ['elevation'], 180, '#bcd0c2', 330, '#dde8e0', 480, '#f7fafc', 720, '#ffffff'] } },
       { id: 'hill', type: 'hillshade', source: 'dem',
         paint: { 'hillshade-shadow-color': '#4f6578', 'hillshade-highlight-color': '#fff', 'hillshade-exaggeration': 0.7 } },
+      // forest in green, so the open slopes and the bare fell read as white
+      { id: 'wood', type: 'fill', source: 'land',
+        paint: { 'fill-color': ['match', ['get', 'kind'], 'scrub', '#9dbf9f', '#5f9468'], 'fill-opacity': 0.55 } },
       // what stands at the foot of the slopes: roads, car parks, buildings
       { id: 'road', type: 'line', source: 'infra', filter: ['==', ['get', 'kind'], 'road'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -81,6 +85,11 @@ const map = new maplibregl.Map({
         layout: label({ 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-field': ['match', ['get', 'cat'],
           'eat', 'R', 'rent', 'L', 'ticket', 'F', 'parking', 'P', 'hotel', 'H', 'wc', 'WC', 'bus', 'B', 'shop', 'M', ''] }),
         paint: { 'text-color': '#fff' } },
+      { id: 'poi-name', type: 'symbol', source: 'infra', minzoom: 13,
+        filter: ['all', ['==', ['get', 'cat'], 'eat'], ['!=', ['get', 'name'], '']],
+        layout: label({ 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-max-width': 9,
+          'text-field': ['case', ['!=', ['get', 'hours'], ''], ['concat', ['get', 'name'], '\n', ['get', 'hours']], ['get', 'name']] }),
+        paint: { 'text-color': '#8a4500', ...halo } },
       { id: 'place', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'place'],
         layout: label({ 'text-field': ['get', 'label'], 'text-size': 14, 'text-allow-overlap': true, 'text-offset': [0, -1.8] }),
         paint: { 'text-color': '#33475b', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
@@ -93,9 +102,10 @@ const geo = new maplibregl.GeolocateControl({
 });
 map.addControl(geo);
 // say why no dot appears: the map only covers Ylläs, so a phone elsewhere is "out of bounds"
-const say = (title, text) => {
+const say = (title, text, url) => {
   $('info').replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }),
     Object.assign(document.createElement('p'), { textContent: text }));
+  if (url) $('info').append(Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener', textContent: 'Site web' }));
   $('info').hidden = false;
 };
 geo.on('outofmaxbounds', ({ coords }) => {
@@ -134,7 +144,10 @@ map.on('click', (e) => {
   info.hidden = !f;
   if (!f) return;
   const p = f.properties, s = status.items[p.id];
-  if (p.kind === 'poi') return say(p.name || POI_FR[p.cat], p.name ? POI_FR[p.cat] : '');
+  if (p.kind === 'poi') {
+    const hours = p.cat !== 'eat' && !p.hours ? '' : p.hours ? ` · ${p.hours} (selon OpenStreetMap, à vérifier)` : ' · horaires non renseignés';
+    return say(p.name || POI_FR[p.cat], (p.name ? POI_FR[p.cat] : '') + hours, /^https:\/\//.test(p.web) ? p.web : '');
+  }
   const title = p.kind === 'lift'
     ? `${LIFT[p.lift] ?? 'Remontée'} ${s?.ref ? `${s.ref} · ` : ''}${p.name}`
     : [p.ref && `Piste ${p.ref}`, p.name || s?.name].filter(Boolean).join(' · ') || 'Piste';
