@@ -1,4 +1,4 @@
-const CACHE = 'yllas-v9';
+const CACHE = 'yllas-v10';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/font/sans/0-255.pbf', 'vendor/font/sans/256-511.pbf', 'data/pistes.geojson', 'data/infra.geojson', 'data/land.geojson', 'data/trees.json', 'data/webcams.json', 'data/status.json'];
 const isLive = (url) => url.includes('status.json') || url.includes('open-meteo.com');
@@ -27,7 +27,8 @@ self.addEventListener('fetch', (e) => {
       return res;
     });
     // live data: network first, last known value when offline
-    if (isLive(req.url)) return fresh().catch(() => cache.match(req).then((r) => r ?? Response.error()));
+    // also network first when the page asks for a forced refresh (cache: 'reload')
+    if (isLive(req.url) || req.cache === 'reload') return fresh().catch(() => cache.match(req).then((r) => r ?? Response.error()));
     // everything else: cached copy at once, refreshed in the background for next time
     const hit = await cache.match(req);
     if (!hit) return fresh();

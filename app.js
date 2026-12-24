@@ -261,10 +261,11 @@ getJSON(`${base}data/trees.json`).then(async (flat) => {
 $('reloadBtn').addEventListener('click', async () => {
   if (!navigator.onLine) return say('Hors ligne', 'Impossible de rafraîchir sans réseau. La carte et le dernier état connu restent affichés.');
   $('reloadBtn').disabled = true;
-  // drop the stored app and data so they come fresh from the network; the terrain tiles never change, keep them
+  // re-download every stored file except the terrain tiles (they never change); the service worker
+  // overwrites its copy with each answer, so nothing is ever missing from the offline cache
   for (const name of await caches.keys()) {
-    const cache = await caches.open(name);
-    for (const req of await cache.keys()) if (!req.url.includes('/data/dem/')) await cache.delete(req);
+    const urls = (await (await caches.open(name)).keys()).map((r) => r.url).filter((u) => u.startsWith(location.origin) && !u.includes('/data/dem/'));
+    await Promise.all(urls.map((u) => fetch(u, { cache: 'reload' }).catch(() => {})));
   }
   location.reload();
 });
