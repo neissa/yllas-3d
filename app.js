@@ -35,6 +35,7 @@ const map = new maplibregl.Map({
       ski: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       infra: { type: 'geojson', data: `${base}data/infra.geojson` },
       land: { type: 'geojson', data: `${base}data/land.geojson` },
+      trees: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     terrain: { source: 'dem', exaggeration: 1.5 },
     sky: { 'sky-color': '#9cc4e8', 'horizon-color': '#e6eef5', 'fog-color': '#e6eef5' },
@@ -56,6 +57,9 @@ const map = new maplibregl.Map({
         paint: { 'fill-color': '#b9c4d0', 'fill-opacity': 0.8 } },
       { id: 'building', type: 'fill-extrusion', source: 'infra', filter: ['==', ['get', 'kind'], 'building'],
         paint: { 'fill-extrusion-color': '#b98d63', 'fill-extrusion-height': 9, 'fill-extrusion-opacity': 0.95 } },
+      // snowy firs: three stacked hexagons per tree, green skirt, snow-laden top
+      { id: 'tree', type: 'fill-extrusion', source: 'trees', minzoom: 12,
+        paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
         paint: { 'fill-color': COLOR, 'fill-opacity': ['case', isClosed, 0.1, 0.3] } },
       { id: 'piste', type: 'line', source: 'ski', filter: is('piste', 'LineString', false),
@@ -90,6 +94,12 @@ const map = new maplibregl.Map({
         layout: label({ 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-max-width': 9,
           'text-field': ['case', ['!=', ['get', 'hours'], ''], ['concat', ['get', 'name'], '\n', ['get', 'hours']], ['get', 'name']] }),
         paint: { 'text-color': '#8a4500', ...halo } },
+      // hidden until the "Antennes" button is pressed
+      { id: 'mast', type: 'circle', source: 'infra', filter: ['==', ['get', 'kind'], 'mast'], layout: { visibility: 'none' },
+        paint: { 'circle-radius': 10, 'circle-color': '#c2185b', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
+      { id: 'mast-letter', type: 'symbol', source: 'infra', filter: ['==', ['get', 'kind'], 'mast'],
+        layout: label({ visibility: 'none', 'text-field': 'A', 'text-allow-overlap': true, 'text-ignore-placement': true }),
+        paint: { 'text-color': '#fff' } },
       { id: 'place', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'place'],
         layout: label({ 'text-field': ['get', 'label'], 'text-size': 14, 'text-allow-overlap': true, 'text-offset': [0, -1.8] }),
         paint: { 'text-color': '#33475b', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
@@ -135,22 +145,26 @@ const DIFF = { novice: 'verte', easy: 'bleue', intermediate: 'rouge', advanced: 
 const LIFT = { gondola: 'Télécabine', chair_lift: 'Télésiège', 't-bar': 'Téléski', platter: 'Téléski', magic_carpet: 'Tapis', rope_tow: 'Fil neige' };
 const POI_FR = { eat: 'Restaurant, café ou bar', rent: 'Location et magasin de ski', ticket: 'Caisse des forfaits', parking: 'Parking',
   hotel: 'Hôtel', wc: 'Toilettes', bus: 'Arrêt de bus', shop: 'Supérette' };
+// the station's Finnish notes in piste names
+const NOTES = { valaistu: 'éclairée', lumet: 'neige de culture', luonnonlumi: 'neige naturelle', hoitamaton: 'non damée', 'pois käytöstä': 'hors service' };
 let status = { items: {} };
 
 map.on('click', (e) => {
   const { x, y } = e.point;
-  const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['poi', 'lift-dot', 'lift', 'lift-closed', 'piste', 'piste-closed', 'piste-area'] })[0];
+  const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['mast', 'poi', 'lift-dot', 'lift', 'lift-closed', 'piste', 'piste-closed', 'piste-area'] })[0];
   const info = $('info');
   info.hidden = !f;
   if (!f) return;
   const p = f.properties, s = status.items[p.id];
+  if (p.kind === 'mast') return say('Antenne ou pylône télécom', "Position selon OpenStreetMap. L'opérateur et la portée ne sont pas connus : ce n'est pas une carte de couverture.");
   if (p.kind === 'poi') {
     const hours = p.cat !== 'eat' && !p.hours ? '' : p.hours ? ` · ${p.hours} (selon OpenStreetMap, à vérifier)` : ' · horaires non renseignés';
     return say(p.name || POI_FR[p.cat], (p.name ? POI_FR[p.cat] : '') + hours, /^https:\/\//.test(p.web) ? p.web : '');
   }
+  const notes = [...new Set(Object.entries(NOTES).filter(([fi]) => (s?.name ?? '').includes(fi)).map(([, fr]) => fr))];
   const title = p.kind === 'lift'
     ? `${LIFT[p.lift] ?? 'Remontée'} ${s?.ref ? `${s.ref} · ` : ''}${p.name}`
-    : [p.ref && `Piste ${p.ref}`, p.name || s?.name].filter(Boolean).join(' · ') || 'Piste';
+    : [p.ref && `Piste ${p.ref}`, p.name || s?.name.replace(/\s*\(.*/, '')].filter(Boolean).join(' · ') || 'Piste sans nom dans la carte';
   const h2 = document.createElement('h2'), line = document.createElement('p');
   h2.textContent = title;
   if (!s) line.textContent = 'État inconnu';
@@ -159,7 +173,8 @@ map.on('click', (e) => {
     line.textContent = s.open ? `Ouvert${s.from ? ` ${s.from}–${s.to}` : ''}` : 'Fermé';
   }
   info.replaceChildren(h2, line);
-  if (DIFF[p.difficulty]) info.append(Object.assign(document.createElement('p'), { textContent: `Difficulté : ${DIFF[p.difficulty]}` }));
+  const more = [DIFF[p.difficulty] && `Difficulté : ${DIFF[p.difficulty]}`, ...notes].filter(Boolean).join(' · ');
+  if (more) info.append(Object.assign(document.createElement('p'), { textContent: more }));
 });
 
 // --- live data ---
@@ -226,6 +241,40 @@ const refresh = () => loadStatus().then(loadWeather); // weather shows the stati
 refresh();
 setInterval(refresh, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
+
+// --- trees ---
+getJSON(`${base}data/trees.json`).then(async (flat) => {
+  const hex = (lon, lat, r) => [[0, 1, 2, 3, 4, 5, 0].map((i) => [
+    lon + (r * Math.cos(i * Math.PI / 3)) / 42500, lat + (r * Math.sin(i * Math.PI / 3)) / 110540])]; // 42500 m per degree of longitude at 67.6°N
+  const features = [];
+  for (let i = 0; i < flat.length; i += 2) {
+    const k = 0.75 + ((i * 7919) % 100) / 180; // each tree its own size, 0.75–1.3
+    for (const [r, b, h, c] of [[3.6, 0, 5, '#3f6b4a'], [2.5, 5, 9, '#cfe0d6'], [1.3, 9, 13, '#ffffff']])
+      features.push({ type: 'Feature', properties: { b: b * k, h: h * k, c },
+        geometry: { type: 'Polygon', coordinates: hex(flat[i], flat[i + 1], r * k) } });
+  }
+  await styleReady;
+  map.getSource('trees').setData({ type: 'FeatureCollection', features });
+}).catch(() => {}); // decoration only
+
+// --- forced refresh: reload live data and fetch the latest version of the app ---
+$('reloadBtn').addEventListener('click', async () => {
+  if (!navigator.onLine) return say('Hors ligne', 'Impossible de rafraîchir sans réseau. La carte et le dernier état connu restent affichés.');
+  $('reloadBtn').disabled = true;
+  // drop the stored app and data so they come fresh from the network; the terrain tiles never change, keep them
+  for (const name of await caches.keys()) {
+    const cache = await caches.open(name);
+    for (const req of await cache.keys()) if (!req.url.includes('/data/dem/')) await cache.delete(req);
+  }
+  location.reload();
+});
+
+// --- telecom masts layer, off by default ---
+$('mastBtn').addEventListener('click', () => {
+  const on = $('mastBtn').getAttribute('aria-pressed') !== 'true';
+  $('mastBtn').setAttribute('aria-pressed', on);
+  for (const id of ['mast', 'mast-letter']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+});
 
 // --- webcams ---
 getJSON(`${base}data/webcams.json`).then((cams) => {
