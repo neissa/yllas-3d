@@ -21,8 +21,7 @@
   #legend p { margin: 3px 0; font-size: 13px; }
   #legend svg { vertical-align: middle; stroke-width: 4; }
   .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #9aa; vertical-align: middle; }
-  /* right-hand column, under MapLibre's own zoom, compass and position buttons */
-  #side { position: absolute; z-index: 2; right: 8px; top: calc(160px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 8px; }
+  #side button { font-size: 15px; } /* same 29 px buttons as the zoom and position controls it sits under */
   #info h2 { margin: 0 0 2px; font-size: 17px; }
   #info p { margin: 0; }
   .open { color: #12733a; font-weight: 600; }
@@ -32,7 +31,6 @@
   #cams a { display: block; padding: 9px 0; color: #0b57c2; }
   button[aria-pressed="true"] { background: #0f2a43; color: #fff; }
   button[aria-expanded="true"] { background: #0f2a43; color: #fff; }
-  button.card { border: 0; padding: 0; font: inherit; font-size: 20px; width: 44px; height: 44px; }
   .cam { width: 30px; height: 30px; border-radius: 50%; background: #0f2a43; color: #fff; display: grid; place-items: center; font-size: 16px; border: 2px solid #fff; text-decoration: none; }
   [hidden] { display: none !important; }
 </style>
@@ -56,12 +54,12 @@
     <p>Boutons à droite : ℹ️ météo et état des pistes · 📷 webcams · 📶 antennes télécom (<b>A</b>) et portée supposée (1,5 km pour un mât, 4 km pour une tour, relief ignoré) · ⟳ recharger les données et l'application.</p>
   </div>
 </div>
-<div id="side">
-  <button id="infoBtn" class="card" aria-expanded="false" aria-controls="top" aria-label="Météo et état des pistes" title="Météo et état des pistes">ℹ️</button>
-  <button id="camsBtn" class="card" aria-expanded="false" aria-controls="cams" aria-label="Webcams" title="Webcams">📷</button>
-  <button id="mastBtn" class="card" aria-pressed="false" aria-label="Antennes télécom et portée supposée" title="Antennes télécom">📶</button>
-  <button id="reloadBtn" class="card" aria-label="Rafraîchir les données et l'application" title="Rafraîchir">⟳</button>
-  <button id="legendBtn" class="card" aria-expanded="false" aria-controls="legend" aria-label="Légende" title="Légende">❔</button>
+<div id="side" class="maplibregl-ctrl maplibregl-ctrl-group">
+  <button id="infoBtn" aria-expanded="false" aria-controls="top" aria-label="Météo et état des pistes" title="Météo et état des pistes">ℹ️</button>
+  <button id="camsBtn" aria-expanded="false" aria-controls="cams" aria-label="Webcams" title="Webcams">📷</button>
+  <button id="mastBtn" aria-pressed="false" aria-label="Antennes télécom et portée supposée" title="Antennes télécom">📶</button>
+  <button id="reloadBtn" aria-label="Rafraîchir les données et l'application" title="Rafraîchir">⟳</button>
+  <button id="legendBtn" aria-expanded="false" aria-controls="legend" aria-label="Légende" title="Légende">❔</button>
 </div>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="app.js"></script>

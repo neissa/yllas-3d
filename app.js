@@ -119,6 +119,7 @@ const geo = new maplibregl.GeolocateControl({
   positionOptions: { enableHighAccuracy: true }, trackUserLocation: true,
 });
 map.addControl(geo);
+map.addControl({ onAdd: () => $('side'), onRemove() {} }); // our own buttons, in the same column and style
 // say why no dot appears: the map only covers Ylläs, so a phone elsewhere is "out of bounds"
 const say = (title, text, url) => {
   $('info').replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }),
