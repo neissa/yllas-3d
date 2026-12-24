@@ -57,14 +57,14 @@ const map = new maplibregl.Map({
         paint: { 'line-color': NAVY, 'line-width': liftWidth, ...DASH } },
       { id: 'piste-label', type: 'symbol', source: 'ski',
         filter: ['all', ['==', ['get', 'kind'], 'piste'], ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'label'], '']],
-        layout: label({ 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'symbol-spacing': 300 }),
+        layout: label({ 'symbol-placement': 'line-center', 'text-rotation-alignment': 'viewport', 'text-field': ['get', 'label'], 'text-size': 13 }),
         paint: { 'text-color': COLOR, ...halo } },
       { id: 'lift-dot', type: 'circle', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'lift'], ['==', ['geometry-type'], 'Point']],
-        paint: { 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
+        paint: { 'circle-radius': 9, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
           'circle-color': ['match', ['get', 'state'], 'open', '#12a150', 'closed', '#d62c2c', '#8a96a3'] } },
       { id: 'lift-label', type: 'symbol', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'lift'], ['==', ['geometry-type'], 'Point']],
-        layout: label({ 'text-field': ['get', 'label'], 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-optional': true }),
-        paint: { 'text-color': NAVY, ...halo } },
+        layout: label({ 'text-field': ['get', 'label'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true }),
+        paint: { 'text-color': '#fff' } }, // the lift's number, inside its status dot
       { id: 'place', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'place'],
         layout: label({ 'text-field': ['get', 'label'], 'text-size': 14, 'text-allow-overlap': true, 'text-offset': [0, -1.8] }),
         paint: { 'text-color': '#33475b', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
@@ -99,7 +99,7 @@ map.on('click', (e) => {
   if (!f) return;
   const p = f.properties, s = status.items[p.id];
   const title = p.kind === 'lift'
-    ? `${LIFT[p.lift] ?? 'Remontée'} ${p.name}`
+    ? `${LIFT[p.lift] ?? 'Remontée'} ${s?.ref ? `${s.ref} · ` : ''}${p.name}`
     : [p.ref && `Piste ${p.ref}`, p.name || s?.name].filter(Boolean).join(' · ') || 'Piste';
   const h2 = document.createElement('h2'), line = document.createElement('p');
   h2.textContent = title;
@@ -118,7 +118,6 @@ const offline = () => (navigator.onLine ? '' : ' · hors ligne');
 
 const PLACES = [['Yllästunturi 718 m', 24.216, 67.566], ['Äkäslompolo', 24.2, 67.5835], ['Ylläsjärvi', 24.262, 67.5495]];
 let base_features = [];
-const STATE_FR = { open: 'ouvert', closed: 'fermé' };
 
 // one source for everything: tracks with their state, a status dot per lift, place names
 function draw() {
@@ -127,11 +126,11 @@ function draw() {
   for (const f of base_features) {
     const p = f.properties, s = status.items[p.id];
     const state = s ? (s.open ? 'open' : 'closed') : 'unknown';
-    features.push({ ...f, properties: { ...p, state, label: [p.ref, p.name].filter(Boolean).join(' ') } });
+    features.push({ ...f, properties: { ...p, state, label: p.ref } });
     if (p.kind !== 'lift') continue;
     const c = f.geometry.coordinates, a = c[0], b = c.at(-1);
     features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] },
-      properties: { ...p, state, label: `${p.name}${STATE_FR[state] ? `\n${STATE_FR[state]}` : ''}` } });
+      properties: { ...p, state, label: s?.ref ?? '' } });
   }
   map.getSource('ski').setData({ type: 'FeatureCollection', features });
 }

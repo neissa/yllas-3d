@@ -85,7 +85,7 @@ export function match(features, { pistes, lifts }) {
     }
     if (!hits.length) continue;
     const h = hits.find((x) => x.open) ?? hits[0];
-    items[id] = { open: hits.some((x) => x.open), name: h.name, from: h.from, to: h.to };
+    items[id] = { open: hits.some((x) => x.open), ref: h.ref, name: h.name, from: h.from, to: h.to };
   }
   return items;
 }

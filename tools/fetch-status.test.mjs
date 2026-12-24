@@ -88,6 +88,7 @@ test('joins pistes by number', () => {
 
 test('joins lifts by name first, then by distance', () => {
   const items = match(FEATURES, side());
+  assert.equal(items[5].ref, '1'); // the resort's own lift number
   assert.equal(items[5].name, 'Huippu'); // no name match → nearest within 100 m
   assert.equal(items[6], undefined); // nothing near, no name
   assert.equal(items[7].open, true); // "Jokeri 1 ja 2" covers "Jokeri 2", even without coordinates
