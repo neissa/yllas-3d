@@ -9,7 +9,7 @@ from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
 MIRROR = 'https://www.nic.funet.fi/index/geodata/mml/dem2m/2008_latest'
-Z, MARGIN = 14, 150  # metres kept around every piste and lift
+Z, MARGIN = 14, 600  # metres kept around every piste and lift
 ROWS = 'KLMNPQRSTUVWX'
 
 

@@ -5,7 +5,7 @@ const getJSON = (url) => fetch(url).then((r) => (r.ok ? r.json() : Promise.rejec
 
 const dem = () => ({
   type: 'raster-dem', tiles: [`${base}data/dem/{z}/{x}/{y}.png`], encoding: 'terrarium',
-  tileSize: 256, minzoom: 10, maxzoom: 14, bounds: BOUNDS, // z14 exists only around the pistes; elsewhere MapLibre keeps the z13 tile
+  tileSize: 128, minzoom: 10, maxzoom: 14, // tiles are 256 px: 128 makes MapLibre use each zoom from twice as far bounds: BOUNDS, // z14 exists only around the pistes; elsewhere MapLibre keeps the z13 tile
 });
 const COLOR = ['match', ['get', 'difficulty'],
   'novice', '#2e9e4f', 'easy', '#1f6fd1', 'intermediate', '#d62c2c',
@@ -58,7 +58,7 @@ const map = new maplibregl.Map({
         paint: { 'fill-color': '#b9c4d0', 'fill-opacity': 0.8 } },
       { id: 'building', type: 'fill-extrusion', source: 'infra', filter: ['==', ['get', 'kind'], 'building'],
         paint: { 'fill-extrusion-color': '#b98d63', 'fill-extrusion-height': 9, 'fill-extrusion-opacity': 0.95 } },
-      // snowy firs: three stacked hexagons per tree, green skirt, snow-laden top
+      // snowy spruces: stacked hexagons built in the trees section below
       { id: 'tree', type: 'fill-extrusion', source: 'trees', minzoom: 12,
         paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
@@ -254,7 +254,13 @@ getJSON(`${base}data/trees.json`).then(async (flat) => {
   const features = [];
   for (let i = 0; i < flat.length; i += 2) {
     const k = 0.75 + ((i * 7919) % 100) / 180; // each tree its own size, 0.75–1.3
-    for (const [r, b, h, c] of [[3.6, 0, 5, '#3f6b4a'], [2.5, 5, 9, '#cfe0d6'], [1.3, 9, 13, '#ffffff']])
+    // a narrow Lapland spruce: trunk, then four shrinking tiers, each a green skirt with snow lying on it, and a snowy tip
+    const tiers = [[0.35, 0, 1.6, '#6b4a2f'], [0.7, 11.2, 13, '#ffffff']];
+    for (let t = 0; t < 4; t++) {
+      const r = 2.6 - t * 0.55, b = 1.6 + t * 2.4;
+      tiers.push([r, b, b + 1.1, '#2f5a3c'], [r * 0.92, b + 1.1, b + 1.7, '#f4f8f6'], [r * 0.6, b + 1.7, b + 2.4, '#e3ede8']);
+    }
+    for (const [r, b, h, c] of tiers)
       features.push({ type: 'Feature', properties: { b: b * k, h: h * k, c },
         geometry: { type: 'Polygon', coordinates: hex(flat[i], flat[i + 1], r * k) } });
   }
