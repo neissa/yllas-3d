@@ -5,7 +5,9 @@ const getJSON = (url) => fetch(url).then((r) => (r.ok ? r.json() : Promise.rejec
 
 const dem = () => ({
   type: 'raster-dem', tiles: [`${base}data/dem/{z}/{x}/{y}.png`], encoding: 'terrarium',
-  tileSize: 128, minzoom: 10, maxzoom: 14, // tiles are 256 px: 128 makes MapLibre use each zoom from twice as far bounds: BOUNDS, // z14 exists only around the pistes; elsewhere MapLibre keeps the z13 tile
+  // tiles are 256 px: 128 makes MapLibre use each zoom from twice as far.
+  // z14 exists only around the pistes; elsewhere MapLibre keeps the z13 tile
+  tileSize: 128, minzoom: 10, maxzoom: 14, bounds: BOUNDS,
 });
 const COLOR = ['match', ['get', 'difficulty'],
   'novice', '#2e9e4f', 'easy', '#1f6fd1', 'intermediate', '#d62c2c',
@@ -25,6 +27,7 @@ const halo = { 'text-halo-color': '#fff', 'text-halo-width': 1.8 };
 const map = new maplibregl.Map({
   container: 'map',
   center: [24.222, 67.566], zoom: 12.2, pitch: 62, bearing: -20,
+  pixelRatio: Math.min(devicePixelRatio, 2), // phones report 3: a third fewer pixels to shade, no visible loss
   maxPitch: 80, minZoom: 10.5, maxBounds: [[23.95, 67.47], [24.5, 67.66]],
   attributionControl: false,
   style: {
@@ -59,7 +62,7 @@ const map = new maplibregl.Map({
       { id: 'building', type: 'fill-extrusion', source: 'infra', filter: ['==', ['get', 'kind'], 'building'],
         paint: { 'fill-extrusion-color': '#b98d63', 'fill-extrusion-height': 9, 'fill-extrusion-opacity': 0.95 } },
       // snowy spruces: stacked hexagons built in the trees section below
-      { id: 'tree', type: 'fill-extrusion', source: 'trees', minzoom: 12,
+      { id: 'tree', type: 'fill-extrusion', source: 'trees', minzoom: 13,
         paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
         paint: { 'fill-color': COLOR, 'fill-opacity': ['case', isClosed, 0.1, 0.3] } },
@@ -249,23 +252,28 @@ document.addEventListener('visibilitychange', () => document.visibilityState ===
 
 // --- trees ---
 getJSON(`${base}data/trees.json`).then(async (flat) => {
+  await new Promise((r) => map.once('idle', r)); // decoration: start once the map itself is on screen
   const hex = (lon, lat, r) => [[0, 1, 2, 3, 4, 5, 0].map((i) => [
-    lon + (r * Math.cos(i * Math.PI / 3)) / 42500, lat + (r * Math.sin(i * Math.PI / 3)) / 110540])]; // 42500 m per degree of longitude at 67.6°N
-  const features = [];
-  for (let i = 0; i < flat.length; i += 2) {
-    const k = 0.75 + ((i * 7919) % 100) / 180; // each tree its own size, 0.75–1.3
-    // a narrow Lapland spruce: trunk, then four shrinking tiers, each a green skirt with snow lying on it, and a snowy tip
-    const tiers = [[0.35, 0, 1.6, '#6b4a2f'], [0.7, 11.2, 13, '#ffffff']];
-    for (let t = 0; t < 4; t++) {
-      const r = 2.6 - t * 0.55, b = 1.6 + t * 2.4;
-      tiers.push([r, b, b + 1.1, '#2f5a3c'], [r * 0.92, b + 1.1, b + 1.7, '#f4f8f6'], [r * 0.6, b + 1.7, b + 2.4, '#e3ede8']);
+    Math.round((lon + (r * Math.cos(i * Math.PI / 3)) / 42500) * 1e6) / 1e6, Math.round((lat + (r * Math.sin(i * Math.PI / 3)) / 110540) * 1e6) / 1e6])]; // 42500 m per degree of longitude at 67.6°N
+  // added in 16 small batches: handing MapLibre all ~57 000 prisms at once froze the page for over a second
+  const per = 2 * Math.ceil(flat.length / 32);
+  for (let start = 0, id = 0; start < flat.length; start += per) {
+    const features = [];
+    for (let i = start; i < Math.min(start + per, flat.length); i += 2) {
+      const k = 0.75 + ((i * 7919) % 100) / 180; // each tree its own size, 0.75–1.3
+      // a narrow Lapland spruce: trunk, then four shrinking tiers, each a green skirt with snow lying on it, and a snowy tip
+      const tiers = [[0.35, 0, 1.6, '#6b4a2f'], [0.7, 11.2, 13, '#ffffff']];
+      for (let t = 0; t < 4; t++) {
+        const r = 2.6 - t * 0.55, b = 1.6 + t * 2.4;
+        tiers.push([r, b, b + 1.1, '#2f5a3c'], [r * 0.92, b + 1.1, b + 1.7, '#f4f8f6'], [r * 0.6, b + 1.7, b + 2.4, '#e3ede8']);
+      }
+      for (const [r, b, h, c] of tiers)
+        features.push({ type: 'Feature', id: id++, properties: { b: b * k, h: h * k, c },
+          geometry: { type: 'Polygon', coordinates: hex(flat[i], flat[i + 1], r * k) } });
     }
-    for (const [r, b, h, c] of tiers)
-      features.push({ type: 'Feature', properties: { b: b * k, h: h * k, c },
-        geometry: { type: 'Polygon', coordinates: hex(flat[i], flat[i + 1], r * k) } });
+    map.getSource('trees').updateData({ add: features });
+    await new Promise((r) => setTimeout(r, 300)); // let the page breathe between two batches
   }
-  await styleReady;
-  map.getSource('trees').setData({ type: 'FeatureCollection', features });
 }).catch(() => {}); // decoration only
 
 // --- forced refresh: reload live data and fetch the latest version of the app ---
