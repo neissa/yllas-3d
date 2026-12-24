@@ -33,6 +33,7 @@ const map = new maplibregl.Map({
     sources: {
       dem: dem(), // shared by terrain, tint and shading: each tile is fetched and decoded once
       ski: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      infra: { type: 'geojson', data: `${base}data/infra.geojson` },
     },
     terrain: { source: 'dem', exaggeration: 1.5 },
     sky: { 'sky-color': '#9cc4e8', 'horizon-color': '#e6eef5', 'fog-color': '#e6eef5' },
@@ -43,13 +44,21 @@ const map = new maplibregl.Map({
         ['interpolate', ['linear'], ['elevation'], 180, '#bcd0c2', 330, '#dde8e0', 480, '#f7fafc', 720, '#ffffff'] } },
       { id: 'hill', type: 'hillshade', source: 'dem',
         paint: { 'hillshade-shadow-color': '#4f6578', 'hillshade-highlight-color': '#fff', 'hillshade-exaggeration': 0.7 } },
+      // what stands at the foot of the slopes: roads, car parks, buildings
+      { id: 'road', type: 'line', source: 'infra', filter: ['==', ['get', 'kind'], 'road'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#9aa5b1', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['get', 'minor'], 0.4, 1], 16, ['case', ['get', 'minor'], 3, 6]] } },
+      { id: 'parking', type: 'fill', source: 'infra', filter: ['==', ['get', 'kind'], 'parking'],
+        paint: { 'fill-color': '#b9c4d0', 'fill-opacity': 0.8 } },
+      { id: 'building', type: 'fill-extrusion', source: 'infra', filter: ['==', ['get', 'kind'], 'building'],
+        paint: { 'fill-extrusion-color': '#b98d63', 'fill-extrusion-height': 9, 'fill-extrusion-opacity': 0.95 } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
         paint: { 'fill-color': COLOR, 'fill-opacity': ['case', isClosed, 0.1, 0.3] } },
       { id: 'piste', type: 'line', source: 'ski', filter: is('piste', 'LineString', false),
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': COLOR, 'line-width': pisteWidth } },
       { id: 'piste-closed', type: 'line', source: 'ski', filter: is('piste', 'LineString', true),
-        paint: { 'line-color': COLOR, 'line-width': pisteWidth, ...DASH } },
+        paint: { 'line-color': COLOR, 'line-width': pisteWidth, 'line-opacity': 0.45, ...DASH } },
       { id: 'lift', type: 'line', source: 'ski', filter: is('lift', 'LineString', false),
         paint: { 'line-color': NAVY, 'line-width': liftWidth } },
       { id: 'lift-closed', type: 'line', source: 'ski', filter: is('lift', 'LineString', true),
@@ -64,6 +73,14 @@ const map = new maplibregl.Map({
       { id: 'lift-label', type: 'symbol', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'lift'], ['==', ['geometry-type'], 'Point']],
         layout: label({ 'text-field': ['get', 'label'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true }),
         paint: { 'text-color': '#fff' } }, // the lift's number, inside its status dot
+      // services: a coloured dot with a letter from zoom 13, name on tap
+      { id: 'poi', type: 'circle', source: 'infra', minzoom: 13, filter: ['==', ['get', 'kind'], 'poi'],
+        paint: { 'circle-radius': 8, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5, 'circle-color': ['match', ['get', 'cat'],
+          'eat', '#d9730d', 'rent', '#7b3fb8', 'ticket', '#b8860b', 'parking', '#1f6fd1', 'hotel', '#8a5a2b', '#5c6b7a'] } },
+      { id: 'poi-letter', type: 'symbol', source: 'infra', minzoom: 13, filter: ['==', ['get', 'kind'], 'poi'],
+        layout: label({ 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true, 'text-field': ['match', ['get', 'cat'],
+          'eat', 'R', 'rent', 'L', 'ticket', 'F', 'parking', 'P', 'hotel', 'H', 'wc', 'WC', 'bus', 'B', 'shop', 'M', ''] }),
+        paint: { 'text-color': '#fff' } },
       { id: 'place', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'place'],
         layout: label({ 'text-field': ['get', 'label'], 'text-size': 14, 'text-allow-overlap': true, 'text-offset': [0, -1.8] }),
         paint: { 'text-color': '#33475b', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
@@ -106,15 +123,18 @@ map.once('load', () => {
 // --- tap a piste or lift ---
 const DIFF = { novice: 'verte', easy: 'bleue', intermediate: 'rouge', advanced: 'noire', expert: 'noire', freeride: 'hors-piste' };
 const LIFT = { gondola: 'Télécabine', chair_lift: 'Télésiège', 't-bar': 'Téléski', platter: 'Téléski', magic_carpet: 'Tapis', rope_tow: 'Fil neige' };
+const POI_FR = { eat: 'Restaurant, café ou bar', rent: 'Location et magasin de ski', ticket: 'Caisse des forfaits', parking: 'Parking',
+  hotel: 'Hôtel', wc: 'Toilettes', bus: 'Arrêt de bus', shop: 'Supérette' };
 let status = { items: {} };
 
 map.on('click', (e) => {
   const { x, y } = e.point;
-  const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['lift-dot', 'lift', 'lift-closed', 'piste', 'piste-closed', 'piste-area'] })[0];
+  const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['poi', 'lift-dot', 'lift', 'lift-closed', 'piste', 'piste-closed', 'piste-area'] })[0];
   const info = $('info');
   info.hidden = !f;
   if (!f) return;
   const p = f.properties, s = status.items[p.id];
+  if (p.kind === 'poi') return say(p.name || POI_FR[p.cat], p.name ? POI_FR[p.cat] : '');
   const title = p.kind === 'lift'
     ? `${LIFT[p.lift] ?? 'Remontée'} ${s?.ref ? `${s.ref} · ` : ''}${p.name}`
     : [p.ref && `Piste ${p.ref}`, p.name || s?.name].filter(Boolean).join(' · ') || 'Piste';
