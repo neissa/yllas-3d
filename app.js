@@ -62,7 +62,7 @@ const map = new maplibregl.Map({
       { id: 'lift', type: 'line', source: 'ski', filter: is('lift', 'LineString', false),
         paint: { 'line-color': NAVY, 'line-width': liftWidth } },
       { id: 'lift-closed', type: 'line', source: 'ski', filter: is('lift', 'LineString', true),
-        paint: { 'line-color': NAVY, 'line-width': liftWidth, ...DASH } },
+        paint: { 'line-color': NAVY, 'line-width': liftWidth, 'line-opacity': 0.45, ...DASH } },
       { id: 'piste-label', type: 'symbol', source: 'ski',
         filter: ['all', ['==', ['get', 'kind'], 'piste'], ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'label'], '']],
         layout: label({ 'symbol-placement': 'line-center', 'text-rotation-alignment': 'viewport', 'text-field': ['get', 'label'], 'text-size': 13 }),
