@@ -59,11 +59,6 @@ const map = new maplibregl.Map({
         paint: { 'line-color': '#9aa5b1', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['get', 'minor'], 0.4, 1], 16, ['case', ['get', 'minor'], 3, 6]] } },
       { id: 'parking', type: 'fill', source: 'infra', filter: ['==', ['get', 'kind'], 'parking'],
         paint: { 'fill-color': '#b9c4d0', 'fill-opacity': 0.8 } },
-      { id: 'building', type: 'fill-extrusion', source: 'infra', filter: ['==', ['get', 'kind'], 'building'],
-        paint: { 'fill-extrusion-color': '#b98d63', 'fill-extrusion-height': 9, 'fill-extrusion-opacity': 0.95 } },
-      // snowy spruces: stacked hexagons built in the trees section below
-      { id: 'tree', type: 'fill-extrusion', source: 'trees', minzoom: 13,
-        paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
         paint: { 'fill-color': COLOR, 'fill-opacity': ['case', isClosed, 0.1, 0.3] } },
       { id: 'piste', type: 'line', source: 'ski', filter: is('piste', 'LineString', false),
@@ -75,6 +70,13 @@ const map = new maplibregl.Map({
         paint: { 'line-color': NAVY, 'line-width': liftWidth } },
       { id: 'lift-closed', type: 'line', source: 'ski', filter: is('lift', 'LineString', true),
         paint: { 'line-color': NAVY, 'line-width': liftWidth, 'line-opacity': 0.45, ...DASH } },
+      // The 3D layers come after every flat layer on purpose: flat layers are painted onto the terrain's own textures,
+      // and a 3D layer in the middle would split them into two sets of textures to keep and redraw.
+      { id: 'building', type: 'fill-extrusion', source: 'infra', filter: ['==', ['get', 'kind'], 'building'],
+        paint: { 'fill-extrusion-color': '#b98d63', 'fill-extrusion-height': 9, 'fill-extrusion-opacity': 0.95 } },
+      // snowy spruces: stacked hexagons built in the trees section below
+      { id: 'tree', type: 'fill-extrusion', source: 'trees', minzoom: 13,
+        paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } },
       { id: 'piste-label', type: 'symbol', source: 'ski',
         filter: ['all', ['==', ['get', 'kind'], 'piste'], ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'label'], '']],
         layout: label({ 'symbol-placement': 'line-center', 'text-rotation-alignment': 'viewport', 'text-field': ['get', 'label'], 'text-size': 13 }),
@@ -118,6 +120,13 @@ map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }));
 const geo = new maplibregl.GeolocateControl({
   positionOptions: { enableHighAccuracy: true }, trackUserLocation: true,
 });
+// shortcut: MapLibre keeps only 30 terrain textures (a private setting) and this view needs about 50, so it redrew
+// the missing ones on every frame: 20 images per second instead of 50. Re-check after any MapLibre upgrade.
+const growPool = () => {
+  const pool = map.painter?.renderToTexture?.pool;
+  if (pool?._size) { pool._size = 64; map.off('render', growPool); }
+};
+map.on('render', growPool);
 map.addControl(geo);
 map.addControl({ onAdd: () => $('side'), onRemove() {} }); // our own buttons, in the same column and style
 // say why no dot appears: the map only covers Ylläs, so a phone elsewhere is "out of bounds"
@@ -319,7 +328,8 @@ getJSON(`${base}data/webcams.json`).then((cams) => {
     li.append(link(c, c.name));
     $('cams').firstElementChild.append(li);
     if (c.lat) {
-      const el = link(c, '📷', 'cam');
+      const el = link(c, '', 'cam');
+      el.append($('camsBtn').firstElementChild.cloneNode(true)); // same camera icon as the button
       el.setAttribute('aria-label', `Webcam : ${c.name}`);
       new maplibregl.Marker({ element: el }).setLngLat([c.lon, c.lat]).addTo(map);
     }
