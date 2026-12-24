@@ -5,7 +5,7 @@ const getJSON = (url) => fetch(url).then((r) => (r.ok ? r.json() : Promise.rejec
 
 const dem = () => ({
   type: 'raster-dem', tiles: [`${base}data/dem/{z}/{x}/{y}.png`], encoding: 'terrarium',
-  tileSize: 256, minzoom: 10, maxzoom: 13, bounds: BOUNDS,
+  tileSize: 256, minzoom: 10, maxzoom: 14, bounds: BOUNDS, // z14 exists only around the pistes; elsewhere MapLibre keeps the z13 tile
 });
 const COLOR = ['match', ['get', 'difficulty'],
   'novice', '#2e9e4f', 'easy', '#1f6fd1', 'intermediate', '#d62c2c',
@@ -36,6 +36,7 @@ const map = new maplibregl.Map({
       infra: { type: 'geojson', data: `${base}data/infra.geojson` },
       land: { type: 'geojson', data: `${base}data/land.geojson` },
       trees: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      cover: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     terrain: { source: 'dem', exaggeration: 1.5 },
     sky: { 'sky-color': '#9cc4e8', 'horizon-color': '#e6eef5', 'fog-color': '#e6eef5' },
@@ -95,6 +96,10 @@ const map = new maplibregl.Map({
           'text-field': ['case', ['!=', ['get', 'hours'], ''], ['concat', ['get', 'name'], '\n', ['get', 'hours']], ['get', 'name']] }),
         paint: { 'text-color': '#8a4500', ...halo } },
       // hidden until the "Antennes" button is pressed
+      { id: 'cover', type: 'fill', source: 'cover', layout: { visibility: 'none' },
+        paint: { 'fill-color': '#c2185b', 'fill-opacity': 0.12 } },
+      { id: 'cover-edge', type: 'line', source: 'cover', layout: { visibility: 'none' },
+        paint: { 'line-color': '#c2185b', 'line-width': 1, 'line-dasharray': [3, 2] } },
       { id: 'mast', type: 'circle', source: 'infra', filter: ['==', ['get', 'kind'], 'mast'], layout: { visibility: 'none' },
         paint: { 'circle-radius': 10, 'circle-color': '#c2185b', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } },
       { id: 'mast-letter', type: 'symbol', source: 'infra', filter: ['==', ['get', 'kind'], 'mast'],
@@ -131,7 +136,7 @@ geo.on('error', (e) => say('Position indisponible', {
 }[e.code] ?? 'Erreur de localisation.'));
 map.addControl(new maplibregl.AttributionControl({
   compact: true,
-  customAttribution: '© OpenStreetMap · relief Mapzen/AWS · météo Open-Meteo · état : ski.yllas.fi',
+  customAttribution: '© OpenStreetMap · relief Mapzen/AWS et Maanmittauslaitos (MML) 2 m · météo Open-Meteo · état : ski.yllas.fi',
 }));
 // start folded: on a phone the open credit line covers the bottom buttons
 map.once('load', () => {
@@ -156,7 +161,7 @@ map.on('click', (e) => {
   info.hidden = !f;
   if (!f) return;
   const p = f.properties, s = status.items[p.id];
-  if (p.kind === 'mast') return say('Antenne ou pylône télécom', "Position selon OpenStreetMap. L'opérateur et la portée ne sont pas connus : ce n'est pas une carte de couverture.");
+  if (p.kind === 'mast') return say(p.tower ? 'Tour télécom' : 'Mât télécom', `Position selon OpenStreetMap. Portée supposée : ${RANGE_KM[+!!p.tower]} km (hypothèse selon le type, sans tenir compte du relief ni de l'opérateur).`);
   if (p.kind === 'poi') {
     const hours = p.cat !== 'eat' && !p.hours ? '' : p.hours ? ` · ${p.hours} (selon OpenStreetMap, à vérifier)` : ' · horaires non renseignés';
     return say(p.name || POI_FR[p.cat], (p.name ? POI_FR[p.cat] : '') + hours, /^https:\/\//.test(p.web) ? p.web : '');
@@ -271,10 +276,22 @@ $('reloadBtn').addEventListener('click', async () => {
 });
 
 // --- telecom masts layer, off by default ---
+// shortcut: assumed reach by structure type (mast, tower), a flat circle that ignores terrain, operator
+// and frequency; replace with real coverage data if Traficom ever publishes it
+const RANGE_KM = [1.5, 4];
+getJSON(`${base}data/infra.geojson`).then(async (infra) => {
+  const features = infra.features.filter((f) => f.properties.kind === 'mast').map((f) => {
+    const [lon, lat] = f.geometry.coordinates, r = RANGE_KM[+!!f.properties.tower] * 1000;
+    return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [Array.from({ length: 65 }, (_, i) =>
+      [lon + (r * Math.cos(i * Math.PI / 32)) / 42500, lat + (r * Math.sin(i * Math.PI / 32)) / 110540])] } };
+  });
+  await styleReady;
+  map.getSource('cover').setData({ type: 'FeatureCollection', features });
+}).catch(() => {});
 $('mastBtn').addEventListener('click', () => {
   const on = $('mastBtn').getAttribute('aria-pressed') !== 'true';
   $('mastBtn').setAttribute('aria-pressed', on);
-  for (const id of ['mast', 'mast-letter']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+  for (const id of ['cover', 'cover-edge', 'mast', 'mast-letter']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 });
 
 // --- webcams ---

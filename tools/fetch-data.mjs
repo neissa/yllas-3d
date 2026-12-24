@@ -103,7 +103,7 @@ for (const e of (await ires.json()).elements) {
   const at = e.center ?? (e.lat ? e : ring && { lon: ring[0][0], lat: ring[0][1] });
   const point = at && { type: 'Point', coordinates: [r6(at.lon), r6(at.lat)] };
   const add = (properties, geometry) => geometry && infra.push({ type: 'Feature', properties, geometry });
-  if (t.man_made && !t.building) { add({ kind: 'mast' }, point); continue; } // telecom masts: where the mobile signal comes from
+  if (t.man_made && !t.building) { add({ kind: 'mast', tower: t.man_made !== 'mast' }, point); continue; } // telecom masts: where the mobile signal comes from
   const cat = POI[t.amenity] ?? POI[t.shop] ?? POI[t.tourism] ?? POI[t.highway];
   if (t.highway && !cat) add({ kind: 'road', minor: t.highway === 'service' }, ring && { type: 'LineString', coordinates: ring });
   else if (t.amenity === 'parking') {
