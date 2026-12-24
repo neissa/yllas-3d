@@ -10,7 +10,17 @@ const dem = () => ({
 const COLOR = ['match', ['get', 'difficulty'],
   'novice', '#2e9e4f', 'easy', '#1f6fd1', 'intermediate', '#d62c2c',
   'advanced', '#111', 'expert', '#111', 'freeride', '#111', '#7a8794'];
-const closed = ['==', ['feature-state', 'open'], false];
+const NAVY = '#0f2a43';
+const isClosed = ['==', ['get', 'state'], 'closed'];
+const is = (kind, geom, closed) => ['all', ['==', ['get', 'kind'], kind], ['==', ['geometry-type'], geom],
+  closed ? isClosed : ['!', isClosed]];
+// thin = drag lift or carpet, medium = chairlift, thick = gondola
+const LIFT_W = ['match', ['get', 'lift'], 'gondola', 3, 'chair_lift', 1.8, 1];
+const liftWidth = ['interpolate', ['linear'], ['zoom'], 11, ['*', LIFT_W, 1.3], 15, ['*', LIFT_W, 2.6]];
+const pisteWidth = ['interpolate', ['linear'], ['zoom'], 11, 1.5, 15, 5];
+const DASH = { 'line-dasharray': [1.2, 1.2] };
+const label = (extra) => ({ 'text-font': ['sans'], 'text-size': 12, ...extra });
+const halo = { 'text-halo-color': '#fff', 'text-halo-width': 1.8 };
 
 const map = new maplibregl.Map({
   container: 'map',
@@ -19,27 +29,45 @@ const map = new maplibregl.Map({
   attributionControl: false,
   style: {
     version: 8,
+    glyphs: `${base}vendor/font/{fontstack}/{range}.pbf`, // local copy, so labels work offline
     sources: {
       dem: dem(),
       hill: dem(), // MapLibre wants a separate source for hillshade and terrain
-      ski: { type: 'geojson', data: `${base}data/pistes.geojson`, promoteId: 'id' },
+      ski: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
     terrain: { source: 'dem', exaggeration: 1.5 },
     sky: { 'sky-color': '#9cc4e8', 'horizon-color': '#e6eef5', 'fog-color': '#e6eef5' },
     layers: [
-      { id: 'bg', type: 'background', paint: { 'background-color': '#f3f6f9' } },
+      { id: 'bg', type: 'background', paint: { 'background-color': '#dfe9e3' } },
+      // forest green low down, snow white on the fell
+      { id: 'tint', type: 'color-relief', source: 'hill', paint: { 'color-relief-color':
+        ['interpolate', ['linear'], ['elevation'], 180, '#bcd0c2', 330, '#dde8e0', 480, '#f7fafc', 720, '#ffffff'] } },
       { id: 'hill', type: 'hillshade', source: 'hill',
         paint: { 'hillshade-shadow-color': '#4f6578', 'hillshade-highlight-color': '#fff', 'hillshade-exaggeration': 0.7 } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
-        paint: { 'fill-color': COLOR, 'fill-opacity': ['case', closed, 0.08, 0.3] } },
-      { id: 'piste', type: 'line', source: 'ski',
-        filter: ['all', ['==', ['get', 'kind'], 'piste'], ['==', ['geometry-type'], 'LineString']],
+        paint: { 'fill-color': COLOR, 'fill-opacity': ['case', isClosed, 0.1, 0.3] } },
+      { id: 'piste', type: 'line', source: 'ski', filter: is('piste', 'LineString', false),
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': COLOR, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.5, 15, 5],
-          'line-opacity': ['case', closed, 0.2, 1] } },
-      { id: 'lift', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
-        paint: { 'line-color': ['case', closed, '#8a96a3', '#0f2a43'],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.5, 15, 3.5], 'line-dasharray': [3, 1.5] } },
+        paint: { 'line-color': COLOR, 'line-width': pisteWidth } },
+      { id: 'piste-closed', type: 'line', source: 'ski', filter: is('piste', 'LineString', true),
+        paint: { 'line-color': COLOR, 'line-width': pisteWidth, ...DASH } },
+      { id: 'lift', type: 'line', source: 'ski', filter: is('lift', 'LineString', false),
+        paint: { 'line-color': NAVY, 'line-width': liftWidth } },
+      { id: 'lift-closed', type: 'line', source: 'ski', filter: is('lift', 'LineString', true),
+        paint: { 'line-color': NAVY, 'line-width': liftWidth, ...DASH } },
+      { id: 'piste-label', type: 'symbol', source: 'ski',
+        filter: ['all', ['==', ['get', 'kind'], 'piste'], ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'label'], '']],
+        layout: label({ 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'symbol-spacing': 300 }),
+        paint: { 'text-color': COLOR, ...halo } },
+      { id: 'lift-dot', type: 'circle', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'lift'], ['==', ['geometry-type'], 'Point']],
+        paint: { 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2,
+          'circle-color': ['match', ['get', 'state'], 'open', '#12a150', 'closed', '#d62c2c', '#8a96a3'] } },
+      { id: 'lift-label', type: 'symbol', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'lift'], ['==', ['geometry-type'], 'Point']],
+        layout: label({ 'text-field': ['get', 'label'], 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-optional': true }),
+        paint: { 'text-color': NAVY, ...halo } },
+      { id: 'place', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'place'],
+        layout: label({ 'text-field': ['get', 'label'], 'text-size': 14, 'text-allow-overlap': true, 'text-offset': [0, -1.8] }),
+        paint: { 'text-color': '#33475b', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
     ],
   },
 });
@@ -65,7 +93,7 @@ let status = { items: {} };
 
 map.on('click', (e) => {
   const { x, y } = e.point;
-  const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['lift', 'piste', 'piste-area'] })[0];
+  const f = map.queryRenderedFeatures([[x - 10, y - 10], [x + 10, y + 10]], { layers: ['lift-dot', 'lift', 'lift-closed', 'piste', 'piste-closed', 'piste-area'] })[0];
   const info = $('info');
   info.hidden = !f;
   if (!f) return;
@@ -88,21 +116,42 @@ map.on('click', (e) => {
 const hhmm = (d) => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const offline = () => (navigator.onLine ? '' : ' · hors ligne');
 
+const PLACES = [['Yllästunturi 718 m', 24.216, 67.566], ['Äkäslompolo', 24.2, 67.5835], ['Ylläsjärvi', 24.262, 67.5495]];
+let base_features = [];
+const STATE_FR = { open: 'ouvert', closed: 'fermé' };
+
+// one source for everything: tracks with their state, a status dot per lift, place names
+function draw() {
+  const features = PLACES.map(([label, lon, lat]) => (
+    { type: 'Feature', properties: { kind: 'place', label }, geometry: { type: 'Point', coordinates: [lon, lat] } }));
+  for (const f of base_features) {
+    const p = f.properties, s = status.items[p.id];
+    const state = s ? (s.open ? 'open' : 'closed') : 'unknown';
+    features.push({ ...f, properties: { ...p, state, label: [p.ref, p.name].filter(Boolean).join(' ') } });
+    if (p.kind !== 'lift') continue;
+    const c = f.geometry.coordinates, a = c[0], b = c.at(-1);
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] },
+      properties: { ...p, state, label: `${p.name}${STATE_FR[state] ? `\n${STATE_FR[state]}` : ''}` } });
+  }
+  map.getSource('ski').setData({ type: 'FeatureCollection', features });
+}
+
 async function loadStatus() {
   try {
-    status = await getJSON(`${base}data/status.json`);
-    const feats = map.querySourceFeatures('ski');
-    const lifts = new Map(), pistes = new Map(); // tiles repeat features, so de-duplicate
-    for (const f of feats) {
-      const s = status.items[f.id];
-      if (!s) continue;
-      map.setFeatureState({ source: 'ski', id: f.id }, { open: s.open });
-      (f.properties.kind === 'lift' ? lifts.set(f.id, s.open) : pistes.set(s.name, s.open));
+    if (!base_features.length) base_features = (await getJSON(`${base}data/pistes.geojson`)).features;
+    status = await getJSON(`${base}data/status.json`).catch(() => status); // tracks still show without it
+    draw();
+    const lifts = [], pistes = new Map(); // one piste is several tracks: count by name
+    for (const f of base_features) {
+      const s = status.items[f.properties.id];
+      if (s) f.properties.kind === 'lift' ? lifts.push(s.open) : pistes.set(s.name, s.open);
     }
-    const count = (m) => `${[...m.values()].filter(Boolean).length}/${m.size}`;
-    $('live').textContent = `Remontées ${count(lifts)} · pistes ${count(pistes)} ouvertes · relevé ${hhmm(status.fetched)}${offline()}`;
+    const count = (l) => `${l.filter(Boolean).length}/${l.length}`;
+    $('live').textContent = status.fetched
+      ? `Remontées ${count(lifts)} · pistes ${count([...pistes.values()])} ouvertes · relevé ${hhmm(status.fetched)}${offline()}`
+      : 'État des pistes indisponible';
   } catch {
-    $('live').textContent = 'État des pistes indisponible';
+    $('live').textContent = 'Carte des pistes indisponible';
   }
 }
 
@@ -120,7 +169,7 @@ async function loadWeather() {
 }
 
 const refresh = () => loadStatus().then(loadWeather); // weather shows the station's snow depth from status
-map.once('idle', () => {
+map.once('load', () => {
   refresh();
   setInterval(refresh, 5 * 60 * 1000);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
@@ -142,10 +191,11 @@ getJSON(`${base}data/webcams.json`).then((cams) => {
     }
   }
 });
-$('camsBtn').addEventListener('click', () => {
-  const open = $('cams').hidden;
-  $('cams').hidden = !open;
-  $('camsBtn').setAttribute('aria-expanded', open);
-});
+for (const [btn, panel] of [['camsBtn', 'cams'], ['legendBtn', 'legend']])
+  $(btn).addEventListener('click', () => {
+    const open = $(panel).hidden;
+    $(panel).hidden = !open;
+    $(btn).setAttribute('aria-expanded', open);
+  });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

@@ -1,6 +1,6 @@
-const CACHE = 'yllas-v1';
+const CACHE = 'yllas-v2';
 const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
-  'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'data/pistes.geojson', 'data/webcams.json', 'data/status.json'];
+  'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/font/sans/0-255.pbf', 'vendor/font/sans/256-511.pbf', 'data/pistes.geojson', 'data/webcams.json', 'data/status.json'];
 const isLive = (url) => url.includes('status.json') || url.includes('open-meteo.com');
 
 self.addEventListener('install', (e) => e.waitUntil((async () => {
