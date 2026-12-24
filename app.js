@@ -13,6 +13,7 @@ const COLOR = ['match', ['get', 'difficulty'],
   'novice', '#2e9e4f', 'easy', '#1f6fd1', 'intermediate', '#d62c2c',
   'advanced', '#111', 'expert', '#111', 'freeride', '#111', '#7a8794'];
 const NAVY = '#0f2a43';
+const EXAG = 1.5;
 const isClosed = ['==', ['get', 'state'], 'closed'];
 const is = (kind, geom, closed) => ['all', ['==', ['get', 'kind'], kind], ['==', ['geometry-type'], geom],
   closed ? isClosed : ['!', isClosed]];
@@ -41,7 +42,7 @@ const map = new maplibregl.Map({
       trees: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       cover: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     },
-    terrain: { source: 'dem', exaggeration: 1.5 },
+    terrain: { source: 'dem', exaggeration: EXAG },
     sky: { 'sky-color': '#9cc4e8', 'horizon-color': '#e6eef5', 'fog-color': '#e6eef5' },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#dfe9e3' } },
@@ -59,6 +60,9 @@ const map = new maplibregl.Map({
         paint: { 'line-color': '#9aa5b1', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['get', 'minor'], 0.4, 1], 16, ['case', ['get', 'minor'], 3, 6]] } },
       { id: 'parking', type: 'fill', source: 'infra', filter: ['==', ['get', 'kind'], 'parking'],
         paint: { 'fill-color': '#b9c4d0', 'fill-opacity': 0.8 } },
+      // hidden until the "pistes éclairées" button is pressed: a yellow glow under the floodlit pistes
+      { id: 'lit', type: 'line', source: 'ski', filter: ['==', ['get', 'lit'], true], layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffb300', 'line-blur': 2, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 15, 16] } },
       { id: 'piste-area', type: 'fill', source: 'ski', filter: ['==', ['geometry-type'], 'Polygon'],
         paint: { 'fill-color': COLOR, 'fill-opacity': ['case', isClosed, 0.1, 0.3] } },
       { id: 'piste', type: 'line', source: 'ski', filter: is('piste', 'LineString', false),
@@ -129,6 +133,7 @@ const growPool = () => {
 map.on('render', growPool);
 map.addControl(geo);
 map.addControl({ onAdd: () => $('side'), onRemove() {} }); // our own buttons, in the same column and style
+map.addControl({ onAdd: () => $('left'), onRemove() {} }, 'top-left');
 // say why no dot appears: the map only covers Ylläs, so a phone elsewhere is "out of bounds"
 const say = (title, text, url) => {
   $('info').replaceChildren(Object.assign(document.createElement('h2'), { textContent: title }),
@@ -166,6 +171,9 @@ const POI_FR = { eat: 'Restaurant, café ou bar', rent: 'Location et magasin de 
 // the station's Finnish notes in piste names
 const NOTES = { valaistu: 'éclairée', lumet: 'neige de culture', luonnonlumi: 'neige naturelle', hoitamaton: 'non damée', 'pois käytöstä': 'hors service' };
 let status = { items: {} };
+const nameOf = (p, s = status.items[p.id]) => (p.kind === 'lift'
+  ? `${LIFT[p.lift] ?? 'Remontée'} ${s?.ref ? `${s.ref} · ` : ''}${p.name}`
+  : [p.ref && `Piste ${p.ref}`, p.name || s?.name.replace(/\s*\(.*/, '')].filter(Boolean).join(' · ') || 'Piste sans nom dans la carte');
 
 map.on('click', (e) => {
   const { x, y } = e.point;
@@ -180,9 +188,7 @@ map.on('click', (e) => {
     return say(p.name || POI_FR[p.cat], (p.name ? POI_FR[p.cat] : '') + hours, /^https:\/\//.test(p.web) ? p.web : '');
   }
   const notes = [...new Set(Object.entries(NOTES).filter(([fi]) => (s?.name ?? '').includes(fi)).map(([, fr]) => fr))];
-  const title = p.kind === 'lift'
-    ? `${LIFT[p.lift] ?? 'Remontée'} ${s?.ref ? `${s.ref} · ` : ''}${p.name}`
-    : [p.ref && `Piste ${p.ref}`, p.name || s?.name.replace(/\s*\(.*/, '')].filter(Boolean).join(' · ') || 'Piste sans nom dans la carte';
+  const title = nameOf(p);
   const h2 = document.createElement('h2'), line = document.createElement('p');
   h2.textContent = title;
   if (!s) line.textContent = 'État inconnu';
@@ -209,7 +215,7 @@ function draw() {
   for (const f of base_features) {
     const p = f.properties, s = status.items[p.id];
     const state = s ? (s.open ? 'open' : 'closed') : 'unknown';
-    features.push({ ...f, properties: { ...p, state, label: p.ref } });
+    features.push({ ...f, properties: { ...p, state, label: p.ref, lit: /valaistu/.test(s?.name) } }); // valaistu = floodlit
     if (p.kind !== 'lift') continue;
     const c = f.geometry.coordinates, a = c[0], b = c.at(-1);
     features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] },
@@ -218,7 +224,7 @@ function draw() {
   map.getSource('ski').setData({ type: 'FeatureCollection', features });
 }
 
-const styleReady = new Promise((r) => map.once('styledata', r));
+const styleReady = new Promise((r) => map.once('style.load', r));
 async function loadStatus() {
   try {
     // both requests leave at once, without waiting for the terrain
@@ -245,10 +251,10 @@ async function loadStatus() {
 async function loadWeather() {
   try {
     const [top, low] = await getJSON('https://api.open-meteo.com/v1/forecast?latitude=67.566,67.583&longitude=24.216,24.205&elevation=718,260'
-      + '&current=temperature_2m,wind_speed_10m,wind_gusts_10m,snow_depth&daily=snowfall_sum&forecast_days=1&timezone=Europe%2FHelsinki');
+      + '&current=temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,snow_depth&daily=snowfall_sum&forecast_days=1&timezone=Europe%2FHelsinki');
     const c = top.current, r = Math.round;
     const snow = status.snowCm != null ? `${status.snowCm} cm (station)` : `${r(c.snow_depth * 100)} cm (modèle)`;
-    $('weather').textContent = `Sommet ${r(c.temperature_2m)}° · bas ${r(low.current.temperature_2m)}° · vent ${r(c.wind_speed_10m)} km/h, rafales ${r(c.wind_gusts_10m)}`
+    $('weather').textContent = `Sommet ${r(c.temperature_2m)}° (ressenti ${r(c.apparent_temperature)}°) · bas ${r(low.current.temperature_2m)}° (ressenti ${r(low.current.apparent_temperature)}°) · vent ${r(c.wind_speed_10m)} km/h, rafales ${r(c.wind_gusts_10m)}`
       + ` · neige ${snow}, +${r(top.daily.snowfall_sum[0])} cm aujourd'hui`;
   } catch {
     $('weather').textContent = 'Météo indisponible';
@@ -259,6 +265,93 @@ const refresh = () => loadStatus().then(loadWeather); // weather shows the stati
 refresh();
 setInterval(refresh, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
+
+// --- where am I: the piste or lift under the GPS dot, the altitude, the distance to the marked point ---
+const KX = 42500, KY = 110540; // metres per degree of longitude and latitude at 67.6°N
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * KX, (a[1] - b[1]) * KY);
+const toSegment = (p, a, b) => {
+  const dx = (b[0] - a[0]) * KX, dy = (b[1] - a[1]) * KY, px = (p[0] - a[0]) * KX, py = (p[1] - a[1]) * KY;
+  const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - t * dx, py - t * dy);
+};
+const inRing = (p, ring) => ring.reduce((inside, a, i) => {
+  const b = ring[(i + 1) % ring.length];
+  return (a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) / (b[1] - a[1])) * (b[0] - a[0]) ? !inside : inside;
+}, false);
+// the track within 40 m, if any; standing inside a piste drawn as an area counts as 15 m, so a named line right there wins
+const trackAt = (p) => {
+  let best = null, min = 40;
+  for (const f of base_features) {
+    const area = f.geometry.type === 'Polygon', line = area ? f.geometry.coordinates[0] : f.geometry.coordinates;
+    let d = area && inRing(p, line) ? 15 : Infinity;
+    for (let i = 1; i < line.length && d > 15; i++) d = Math.min(d, toSegment(p, line[i - 1], line[i]));
+    if (d < min) [best, min] = [f.properties, d];
+  }
+  return best;
+};
+// the terrain tiles sit 25 m above Finnish sea level (see tools/fetch-dem-fi.py); null until the tile under p is loaded
+const altitude = (p) => {
+  const h = map.terrain?.getElevationForLngLatZoom(new maplibregl.LngLat(...p), 14);
+  return h ? Math.round(h / EXAG - 25) : null;
+};
+const whereText = (p) => {
+  const t = trackAt(p), alt = altitude(p);
+  return [t ? nameOf(t) : 'Hors des pistes tracées', alt && `${alt} m`].filter(Boolean).join(' · ');
+};
+let last = null; // latest GPS fix: { p: [lon, lat], acc, at }
+const fix = ({ coords, timestamp }) => (last = { p: [coords.longitude, coords.latitude], acc: coords.accuracy, at: timestamp });
+const showHere = () => {
+  if (!last) return;
+  $('here').textContent = whereText(last.p) + (pin ? ` · repère à ${Math.round(metres(last.p, pin.getLngLat().toArray()) / 10) * 10} m` : '');
+  $('here').hidden = false;
+};
+geo.on('geolocate', (pos) => { fix(pos); showHere(); });
+
+// --- floodlit pistes ---
+$('litBtn').addEventListener('click', async () => {
+  await styleReady; // a tap before the map style is loaded would throw
+  const on = $('litBtn').getAttribute('aria-pressed') !== 'true';
+  $('litBtn').setAttribute('aria-pressed', on);
+  map.setLayoutProperty('lit', 'visibility', on ? 'visible' : 'none');
+});
+
+// --- marked point (the car, a meeting place), kept on this phone ---
+let pin = null;
+const setPin = (ll) => {
+  pin?.remove();
+  pin = ll && new maplibregl.Marker({ color: '#c2185b', draggable: true, scale: 1.4 }).setLngLat(ll).addTo(map);
+  pin?.on('dragend', () => { localStorage.pin = JSON.stringify(pin.getLngLat().toArray()); showHere(); });
+  if (ll) localStorage.pin = JSON.stringify(ll); else localStorage.removeItem('pin');
+  $('pinBtn').setAttribute('aria-pressed', !!ll);
+  showHere();
+};
+try { if (localStorage.pin) setPin(JSON.parse(localStorage.pin)); } catch { /* unreadable saved point: start without one */ }
+$('pinBtn').addEventListener('click', () => {
+  if (pin) return confirm('Supprimer le repère ?') && setPin(null);
+  const mine = last && Date.now() - last.at < 60000;
+  setPin(mine ? last.p : map.getCenter().toArray());
+  say('Repère posé', `${mine ? 'À votre position.' : 'Au centre de la carte (position GPS inconnue).'} Faites-le glisser pour l'ajuster. Touchez de nouveau le bouton pour le supprimer.`);
+});
+
+// --- rescue: the emergency number and my coordinates, readable aloud; works without network ---
+const dm = (v, pos, neg) => `${v >= 0 ? pos : neg} ${Math.floor(Math.abs(v))}° ${((Math.abs(v) % 1) * 60).toFixed(3)}′`;
+console.assert(dm(67.5, 'N', 'S') === 'N 67° 30.000′' && dm(-0.25, 'E', 'O') === 'O 0° 15.000′');
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+const sos = (note) => {
+  const rows = [el('h2', { textContent: 'Secours : appelez le 112' })];
+  if (last) rows.push(el('p', { className: 'big', textContent: `${dm(last.p[1], 'N', 'S')}\n${dm(last.p[0], 'E', 'O')}` }),
+    el('p', { textContent: `${whereText(last.p)} · précision ± ${Math.round(last.acc)} m · position de ${hhmm(last.at)}` }));
+  if (note) rows.push(el('p', { textContent: note }));
+  rows.push(el('a', { href: 'tel:112', textContent: 'Appeler le 112' }));
+  $('info').replaceChildren(...rows);
+  $('info').hidden = false;
+};
+$('sosBtn').addEventListener('click', () => {
+  sos('Recherche de votre position…');
+  navigator.geolocation.getCurrentPosition((pos) => { fix(pos); sos(); },
+    () => sos(last ? 'Position actuelle introuvable : ce sont les dernières coordonnées connues.' : 'Position introuvable (GPS coupé, refusé ou sans signal). Décrivez la piste ou la remontée la plus proche.'),
+    { enableHighAccuracy: true, timeout: 15000 });
+});
 
 // --- trees ---
 getJSON(`${base}data/trees.json`).then(async (flat) => {
@@ -312,7 +405,8 @@ getJSON(`${base}data/infra.geojson`).then(async (infra) => {
   await styleReady;
   map.getSource('cover').setData({ type: 'FeatureCollection', features });
 }).catch(() => {});
-$('mastBtn').addEventListener('click', () => {
+$('mastBtn').addEventListener('click', async () => {
+  await styleReady; // a tap before the map style is loaded would throw
   const on = $('mastBtn').getAttribute('aria-pressed') !== 'true';
   $('mastBtn').setAttribute('aria-pressed', on);
   for (const id of ['cover', 'cover-edge', 'mast', 'mast-letter']) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');

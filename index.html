@@ -13,7 +13,11 @@
   html, body, #map { margin: 0; height: 100%; }
   body { font: 15px/1.35 system-ui, sans-serif; color: #10202e; overflow: hidden; }
   .card { background: rgba(255, 255, 255, .92); border-radius: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
-  #top { position: absolute; z-index: 2; top: calc(8px + env(safe-area-inset-top)); left: 8px; right: 78px; padding: 8px 12px; }
+  #topbox { position: absolute; z-index: 2; top: calc(8px + env(safe-area-inset-top)); left: 78px; right: 78px; display: flex; flex-direction: column; gap: 8px; }
+  #top, #here { padding: 8px 12px; }
+  #here { font-weight: 600; }
+  .big { font-size: 24px; font-weight: 700; white-space: pre-line; }
+  #sosBtn { color: #c21f1f; }
   #top p { margin: 0; }
   #live { font-size: 13px; color: #44566a; margin-top: 2px; }
   #bottom { position: absolute; z-index: 2; left: 8px; right: 78px; bottom: calc(8px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
@@ -22,13 +26,13 @@
   #legend svg { vertical-align: middle; stroke-width: 4; }
   .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #9aa; vertical-align: middle; }
   /* same 29 px buttons and dark line icons as the zoom and position controls it sits under */
-  #side button { color: #333; }
+  .col button { color: #333; }
   /* every button is 56 px, for a gloved finger: MapLibre's own (zoom, compass, position) and ours */
   .maplibregl-ctrl-group button { width: 56px; height: 56px; }
   .maplibregl-ctrl-group button .maplibregl-ctrl-icon { background-size: 44px; }
   .cam svg { width: 26px; height: 26px; }
-  #side svg, .cam svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  #side svg { display: block; margin: auto; width: 32px; height: 32px; }
+  .col svg, .cam svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .col svg { display: block; margin: auto; width: 32px; height: 32px; }
   #info h2 { margin: 0 0 2px; font-size: 17px; }
   #info p { margin: 0; }
   .open { color: #12733a; font-weight: 600; }
@@ -36,17 +40,20 @@
   #cams ul { margin: 0; padding: 0; list-style: none; }
   #info a { color: #0b57c2; display: inline-block; padding-top: 6px; }
   #cams a { display: block; padding: 9px 0; color: #0b57c2; }
-  #side button[aria-pressed="true"] { background: #0f2a43; color: #fff; }
-  #side button[aria-expanded="true"] { background: #0f2a43; color: #fff; }
+  .col button[aria-pressed="true"] { background: #0f2a43; color: #fff; }
+  .col button[aria-expanded="true"] { background: #0f2a43; color: #fff; }
   .cam { width: 46px; height: 46px; border-radius: 50%; background: #0f2a43; color: #fff; display: grid; place-items: center; font-size: 16px; border: 2px solid #fff; text-decoration: none; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<div id="top" class="card" hidden>
-  <p id="weather">Météo…</p>
-  <p id="live">État des pistes…</p>
+<div id="topbox">
+  <div id="here" class="card" aria-live="polite" hidden></div>
+  <div id="top" class="card" hidden>
+    <p id="weather">Météo…</p>
+    <p id="live">État des pistes…</p>
+  </div>
 </div>
 <div id="bottom">
   <div id="info" class="card" aria-live="polite" hidden></div>
@@ -59,9 +66,16 @@
     <p>Au pied des pistes (en zoomant) : <b>R</b> restaurant · <b>L</b> location · <b>F</b> forfaits · <b>P</b> parking · <b>H</b> hôtel · <b>WC</b> · <b>B</b> bus · <b>M</b> supérette. Bâtiments en brun, routes en gris.</p>
     <p><i class="dot" style="background:#5f9468;border-radius:2px"></i> forêt <i class="dot" style="background:#9dbf9f;border-radius:2px"></i> broussailles · en blanc : pistes et sommet dégagés</p>
     <p>Boutons à droite, de haut en bas : météo et état des pistes · webcams · antennes télécom (<b>A</b>) et portée supposée (1,5 km pour un mât, 4 km pour une tour, relief ignoré) · recharger les données et l'application · légende.</p>
+    <p>Boutons à gauche : secours (le 112 et vos coordonnées) · pistes éclairées, surlignées en jaune <i class="dot" style="background:#ffb300"></i> · repère (voiture, rendez-vous), gardé sur ce téléphone.</p>
+    <p>Position activée : le cadre du haut donne la piste ou la remontée où vous êtes, l'altitude et la distance au repère.</p>
   </div>
 </div>
-<div id="side" class="maplibregl-ctrl maplibregl-ctrl-group">
+<div id="left" class="col maplibregl-ctrl maplibregl-ctrl-group">
+  <button id="sosBtn" aria-label="Secours : numéro d'urgence et mes coordonnées" title="Secours"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 3h4.8v4.6H17v4.8h-4.6V17H7.6v-4.6H3V7.6h4.6z"/></svg></button>
+  <button id="litBtn" aria-pressed="false" aria-label="Pistes éclairées" title="Pistes éclairées"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 13.4a5 5 0 1 1 4.8 0v1.8H7.6z"/><path d="M8.4 17.6h3.2"/></svg></button>
+  <button id="pinBtn" aria-pressed="false" aria-label="Poser ou supprimer un repère" title="Repère"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17.5s5-4.9 5-9a5 5 0 0 0-10 0c0 4.1 5 9 5 9z"/><circle cx="10" cy="8.4" r="1.8"/></svg></button>
+</div>
+<div id="side" class="col maplibregl-ctrl maplibregl-ctrl-group">
   <button id="infoBtn" aria-expanded="false" aria-controls="top" aria-label="Météo et état des pistes" title="Météo et état des pistes"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 9.2v4.6"/><circle cx="10" cy="6.3" r=".6" fill="currentColor"/></svg></button>
   <button id="camsBtn" aria-expanded="false" aria-controls="cams" aria-label="Webcams" title="Webcams"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.8" y="6" width="14.4" height="9.4" rx="2"/><circle cx="10" cy="10.7" r="2.6"/><path d="M7.4 6l1-1.8h3.2l1 1.8"/></svg></button>
   <button id="mastBtn" aria-pressed="false" aria-label="Antennes télécom et portée supposée" title="Antennes télécom"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 15v-2M8.2 15V10M11.8 15V7.2M15.5 15V4.4" stroke-width="2.2"/></svg></button>
