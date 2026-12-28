@@ -231,20 +231,65 @@ async function loadStatus() {
     const tracks = base_features.length ? null : getJSON(`${base}data/pistes.geojson`);
     const live = getJSON(`${base}data/status.json`).catch(() => status); // tracks still show without it
     if (tracks) base_features = (await tracks).features;
-    status = await live;
+    const next = await live;
+    if (!(next.fetched < status.fetched)) status = next; // a live reading may be newer than the file
     await styleReady;
-    draw();
-    const lifts = [], pistes = new Map(); // one piste is several tracks: count by name
-    for (const f of base_features) {
-      const s = status.items[f.properties.id];
-      if (s) f.properties.kind === 'lift' ? lifts.push(s.open) : pistes.set(s.name, s.open);
-    }
-    const count = (l) => `${l.filter(Boolean).length}/${l.length}`;
-    $('live').textContent = status.fetched
-      ? `Remontées ${count(lifts)} · pistes ${count([...pistes.values()])} ouvertes · relevé ${hhmm(status.fetched)}${offline()}`
-      : 'État des pistes indisponible';
+    showStatus();
   } catch {
     $('live').textContent = 'Carte des pistes indisponible';
+  }
+}
+
+function showStatus() {
+  draw();
+  const lifts = [], pistes = new Map(); // one piste is several tracks: count by name
+  for (const f of base_features) {
+    const s = status.items[f.properties.id];
+    if (s) f.properties.kind === 'lift' ? lifts.push(s.open) : pistes.set(s.name, s.open);
+  }
+  const count = (l) => `${l.filter(Boolean).length}/${l.length}`;
+  $('live').textContent = status.fetched
+    ? `Remontées ${count(lifts)} · pistes ${count([...pistes.values()])} ouvertes · relevé ${hhmm(status.fetched)}${offline()}`
+    : 'État des pistes indisponible';
+}
+
+// The source allows no fetch from another site, only <script>. Its code runs in a sandboxed frame,
+// away from our page and storage, and only its text variables come back.
+const readFrame = (urls) => new Promise((resolve, reject) => {
+  const frame = document.createElement('iframe');
+  frame.sandbox = 'allow-scripts';
+  frame.hidden = true;
+  const end = (settle, value) => {
+    clearTimeout(timer);
+    removeEventListener('message', onMessage);
+    frame.remove();
+    settle(value);
+  };
+  const onMessage = (e) => {
+    if (e.source !== frame.contentWindow) return;
+    Array.isArray(e.data) ? end(resolve, new Map(e.data.map(([k, v]) => [String(k), String(v).trim()]))) : end(reject, new Error('source illisible'));
+  };
+  const timer = setTimeout(() => end(reject, new Error('source trop lente')), 15000);
+  addEventListener('message', onMessage);
+  // any failed file rejects the whole reading: without the day's overrides the state would be wrong
+  frame.srcdoc = `<meta name="referrer" content="no-referrer"><script>let bad = false; addEventListener('error', () => { bad = true; }, true);</script>
+    ${urls.map((u) => `<script src="${u}"></script>`).join('')}
+    <script>parent.postMessage(bad ? null : Object.keys(window).filter((k) => /^(iy_|ys_|paivitysaika$|luonnon_lunta$)/.test(k) && typeof window[k] === 'string').map((k) => [k, window[k]]), '*');</script>`;
+  document.body.append(frame);
+});
+
+// the state straight from the source; data/status.json stays on screen when this fails
+async function loadLive() {
+  if (!navigator.onLine || !base_features.length) return;
+  try {
+    const { SIDES, urls, buildStatus } = await import(`${base}status-source.mjs`);
+    const snow = status.snowCm;
+    status = buildStatus(base_features, await Promise.all(SIDES.map((s) => readFrame(urls(s)))));
+    await styleReady;
+    showStatus();
+    if (status.snowCm !== snow) loadWeather();
+  } catch (e) {
+    console.warn('état en direct indisponible', e);
   }
 }
 
@@ -261,7 +306,7 @@ async function loadWeather() {
   }
 }
 
-const refresh = () => loadStatus().then(loadWeather); // weather shows the station's snow depth from status
+const refresh = () => loadStatus().then(() => { loadWeather(); loadLive(); }); // weather shows the station's snow depth from status
 refresh();
 setInterval(refresh, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
