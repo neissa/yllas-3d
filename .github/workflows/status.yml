@@ -1,7 +1,16 @@
 name: État des pistes
 on:
   schedule:
-    - cron: '*/10 6-17 * * *' # 8 h–19 h à Ylläs en hiver (UTC+2)
+    # horaires de la station ±1 h (ski.yllas.fi, saison 2026-2027), heure locale
+    - cron: '*/10 9-19 * 11,12,1-3 *' # ouvert 10 h–19 h au plus
+      timezone: Europe/Helsinki
+    - cron: '*/10 8-19 * 4,5 *' # ouvert dès 9 h au printemps
+      timezone: Europe/Helsinki
+    - cron: '*/10 20-23 31 12 *' # réveillon : ouvert jusqu'à minuit
+      timezone: Europe/Helsinki
+    # hors saison : GitHub désactive les crons d'un dépôt public après 60 jours sans activité
+    - cron: '0 12 * 6-10 *'
+      timezone: Europe/Helsinki
   workflow_dispatch:
 permissions:
   contents: write
