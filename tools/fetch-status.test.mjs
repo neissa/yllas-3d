@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseVars, readSide, match } from './fetch-status.mjs';
+import { parseVars, readSide, match, buildStatus } from '../status-source.mjs';
 
 // synthetic sample in the source's format
 const SCRIPT = `
@@ -97,4 +97,11 @@ test('joins lifts by name first, then by distance', () => {
 
 test('an unrecognised page yields nothing', () => {
   assert.deepEqual(readSide(parseVars('<html>503</html>'), 'iy'), { pistes: [], lifts: [] });
+});
+
+test('refuses to build a status when one side is unreadable', () => {
+  const good = parseVars(SCRIPT);
+  assert.throws(() => buildStatus(FEATURES, [good, new Map()]), /yllasski/);
+  const ys = parseVars(SCRIPT.replaceAll('iy_', 'ys_') + "var luonnon_lunta='43';");
+  assert.equal(buildStatus(FEATURES, [good, ys]).snowCm, 43);
 });

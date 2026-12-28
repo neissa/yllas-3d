@@ -1,5 +1,5 @@
-const CACHE = 'yllas-v19';
-const SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
+const CACHE = 'yllas-v20';
+const SHELL = ['./', 'index.html', 'app.js', 'status-source.mjs', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/font/sans/0-255.pbf', 'vendor/font/sans/256-511.pbf', 'data/pistes.geojson', 'data/infra.geojson', 'data/land.geojson', 'data/trees.json', 'data/webcams.json', 'data/status.json'];
 const isLive = (url) => url.includes('status.json') || url.includes('open-meteo.com');
 
